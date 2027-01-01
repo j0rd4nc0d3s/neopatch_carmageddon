@@ -1,0 +1,27 @@
+# Never commit game files, build output or downloads
+build/
+dist/
+__pycache__/
+*.exe
+*.EXE
+*.ovl
+*.OVL
+*.dll
+*.obj
+*.zip
+*.7z
+*.rar
+*.iso
+*.bin
+*.cue
+*.bak
+*.log
+*.tmp
+*.TMP
+/DATA/
+
+# Windows "downloaded from the internet" marks
+*:Zone.Identifier
+
+# Your own private notes / files
+private/
