@@ -1,0 +1,107 @@
+name: CI
+
+# Runs on every pull request and on every push to main.
+# release.yml also calls this workflow (workflow_call), so a release is built and tested exactly like a PR.
+# No game file is used here: the tests make an invented file with its own patch definition.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Host tests (C source with gcc, Python patcher, commented assembly)
+        run: scripts/test-host.sh
+
+      - name: Get Open Watcom 1.9 (fixed version, checked SHA-256)
+        run: scripts/get-watcom.sh
+
+      - name: Build (warnings are errors)
+        run: |
+          ./build.sh
+          python3 tests/make_fake.py build/test
+          ./build.sh build/test/fake.txt build/test/TEST3D.EXE
+
+      - name: Upload the patcher
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: patch3d-build
+          path: build/PATCH3D.EXE
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the test build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: patch3d-test-build
+          path: build/test/TEST3D.EXE
+          if-no-files-found: error
+          retention-days: 7
+
+  test:
+    name: test
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install DOSBox
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dosbox
+
+      - name: Download the patcher
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: patch3d-build
+          path: build
+
+      - name: Download the test build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: patch3d-test-build
+          path: build/test
+
+      - name: Run the DOS patcher inside DOSBox
+        run: python3 tests/test_patchers.py dos build/test/TEST3D.EXE build/PATCH3D.EXE
+
+  windows:
+    name: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Python patcher on Windows
+        run: python tests/test_patchers.py python
+
+  hygiene:
+    name: hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: No game files or binaries are tracked
+        run: scripts/check-no-binaries.sh
+
+      - name: Shell scripts (shellcheck)
+        run: shellcheck build.sh scripts/*.sh
+
+      - name: CHANGELOG has a section for the newest version
+        run: scripts/extract-changelog.sh "$(sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' CHANGELOG.md | head -n 1)" > /dev/null
